@@ -179,8 +179,15 @@ export class MultiplayerClient {
       this.ws = null;
     }
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws`;
+    const configured = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').trim().replace(/\/+$/, '');
+    let url: string;
+    if (configured) {
+      const wsBase = configured.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+      url = `${wsBase}/ws`;
+    } else {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      url = `${proto}//${window.location.host}/ws`;
+    }
 
     let socket: WebSocket;
     try {
