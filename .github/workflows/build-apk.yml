@@ -1,1 +1,38 @@
+name: Gerar APK
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar e compilar jogo
+        run: |
+          npm install
+          npm run build
+      - name: Configurar Capacitor Android
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
+          npx cap init "Rio Selvagem" com.rioselvagem.jogo --web-dir=dist
+          npx cap add android
+      - name: Aplicar Icone do Peixe
+        run: |
+          mkdir -p assets
+          cp icone.* assets/icon-only.png
+          npx capacitor-assets generate --android --iconBackgroundColor '#1a3b32'
+          npx cap sync
+      - name: Gerar APK Rio Selvagem
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Rio-Selvagem.apk
+      - name: Salvar APK para Download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rio-Selvagem
+          path: android/app/build/outputs/apk/debug/Rio-Selvagem.apk
 
