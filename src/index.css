@@ -1,0 +1,233 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    font-family: var(--font-sans);
+    background-color: #13221a;
+  }
+}
+
+/* Handcrafted rustic scrollbar for logbook panels */
+.wood-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.wood-scroll::-webkit-scrollbar-track {
+  background: rgba(34, 24, 16, 0.25);
+  border-radius: 3px;
+}
+.wood-scroll::-webkit-scrollbar-thumb {
+  background: rgba(145, 108, 68, 0.72);
+  border-radius: 3px;
+}
+.wood-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(173, 130, 82, 0.9);
+}
+
+/* Handcrafted tactile range input styled like brass tackle slider */
+input[type="range"].brass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].brass-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  background: #3d2c1e;
+  border-radius: 999px;
+  border: 1px solid #6b4f34;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+input[type="range"].brass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #d8a95d;
+  border: 2px solid #2b1d12;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+input[type="range"].brass-slider::-moz-range-track {
+  height: 6px;
+  background: #3d2c1e;
+  border-radius: 999px;
+  border: 1px solid #6b4f34;
+}
+input[type="range"].brass-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #d8a95d;
+  border: 2px solid #2b1d12;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes shopBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes shopPanelIn {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.shop-backdrop-in {
+  animation: shopBackdropIn 220ms ease-out forwards;
+}
+
+.shop-panel-in {
+  animation: shopPanelIn 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes waterDropSlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.55);
+  }
+  10% {
+    opacity: 0.92;
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  22% {
+    opacity: 0.88;
+    transform: translate3d(0, 6px, 0) scale(0.98, 1.08);
+  }
+  68% {
+    opacity: 0.72;
+    transform: translate3d(var(--drop-drift, 4px), var(--drop-fall, 64px), 0) scale(0.92, 1.24);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drop-drift, 6px), calc(var(--drop-fall, 64px) + 36px), 0) scale(0.84, 1.32);
+  }
+}
+
+.water-lens-drop {
+  will-change: transform, opacity;
+  animation: waterDropSlide var(--drop-dur, 1.9s) cubic-bezier(0.32, 0.04, 0.48, 1) forwards;
+}
+
+@keyframes xpOrbFly {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.35);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(-50%, calc(-50% + var(--xp-arc, -42px)), 0) scale(1.2);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(
+        calc(-50% + var(--xp-dx, -200px) * 0.9),
+        calc(-50% + var(--xp-dy, -220px) * 0.92),
+        0
+      )
+      scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--xp-dx, -200px)), calc(-50% + var(--xp-dy, -220px)), 0) scale(0.25);
+  }
+}
+
+.xp-fly-orb {
+  will-change: transform, opacity;
+  animation: xpOrbFly 680ms cubic-bezier(0.22, 0.65, 0.25, 1) forwards;
+}
+
+@keyframes xpPopBadge {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -35%) scale(0.65);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -58%) scale(1.08);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -74%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -98%) scale(0.88);
+  }
+}
+
+.xp-pop-badge {
+  will-change: transform, opacity;
+  animation: xpPopBadge 1150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes xpLevelUpPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -55%) scale(1.12);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -62%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -86%) scale(0.92);
+  }
+}
+
+.xp-levelup-banner {
+  will-change: transform, opacity;
+  animation: xpLevelUpPop 1450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes xpBarGlow {
+  0% {
+    box-shadow: 0 0 0 rgba(126, 240, 162, 0);
+  }
+  40% {
+    box-shadow: 0 0 14px rgba(126, 240, 162, 0.85);
+  }
+  100% {
+    box-shadow: 0 0 0 rgba(126, 240, 162, 0);
+  }
+}
+
+.xp-bar-pulse {
+  animation: xpBarGlow 750ms ease-out;
+}
+
