@@ -16,31 +16,49 @@ interface AuthGateModalProps {
   onVerified: (user: User) => void;
 }
 
+function isEmbeddedWebView(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /\bwv\b|Android.*Version\/[\d.]+.*Chrome\/[\d.]+ Mobile/i.test(ua);
+}
+
 function translateAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code ?? '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'O login por e-mail/senha ainda não está ativado no Firebase Console (Authentication → Sign-in method). Use Google ou ative E-mail/senha lá.';
+      return 'Login por e-mail/senha desativado no Firebase Console (Authentication → Sign-in method). Use Google ou ative E-mail/senha lá.';
+    case 'auth/unauthorized-domain':
+      return `Domínio não autorizado no Firebase (${host || 'atual'}). Adicione em Authentication → Settings → Authorized domains.`;
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Este aplicativo bloqueia janela do Google. Entre com E-mail e senha ou abra o jogo pelo Chrome.';
+    case 'auth/web-storage-unsupported':
+      return 'Armazenamento local bloqueado no navegador. Ative cookies para entrar.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
       return 'E-mail ou senha incorretos.';
     case 'auth/email-already-in-use':
-      return 'Este e-mail já está cadastrado. Tente entrar na aba Entrar.';
+      return 'Este e-mail já existe. Mude para a aba Entrar.';
     case 'auth/weak-password':
       return 'A senha precisa ter pelo menos 6 caracteres.';
     case 'auth/invalid-email':
-      return 'Digite um endereço de e-mail válido.';
+      return 'Digite um e-mail válido.';
     case 'auth/popup-closed-by-user':
-      return 'Janela de login fechada antes de concluir.';
+    case 'auth/cancelled-popup-request':
+      return 'Janela do Google fechada antes de concluir.';
     case 'auth/popup-blocked':
-      return 'O navegador bloqueou a janela do Google. Permita pop-ups e tente novamente.';
+      return 'O navegador bloqueou a janela do Google. Permita pop-ups ou use E-mail e senha.';
     case 'auth/too-many-requests':
-      return 'Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.';
+      return 'Muitas tentativas seguidas. Aguarde um minuto e tente novamente.';
     case 'auth/network-request-failed':
-      return 'Sem conexão com a internet. Verifique sua rede e tente novamente.';
+      return 'Sem conexão com a internet. Verifique sua rede.';
+    case 'auth/internal-error':
+      return `Erro interno ao conectar com o login (${code}). Tente novamente ou use E-mail e senha.`;
     default:
-      return 'Não foi possível autenticar agora. Tente novamente.';
+      return code
+        ? `Não foi possível entrar agora (${code}).`
+        : 'Não foi possível autenticar agora. Tente novamente.';
   }
 }
 
@@ -53,9 +71,15 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
   const [info, setInfo] = useState<string | null>(null);
 
   const handleGoogleSignIn = async () => {
-    setBusy(true);
     setError(null);
     setInfo(null);
+    if (isEmbeddedWebView()) {
+      setError(
+        'O Google bloqueia login dentro de APK WebView. Entre com E-mail e senha aqui ou abra o jogo pelo Chrome.'
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user) {
@@ -71,8 +95,12 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = email.trim();
-    if (!cleanEmail || !password) {
-      setError('Preencha e-mail e senha.');
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Digite um e-mail válido.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('A senha precisa ter pelo menos 6 caracteres.');
       return;
     }
     setBusy(true);
@@ -81,8 +109,8 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
     try {
       if (mode === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-        await sendEmailVerification(cred.user);
-        setInfo('Enviamos um link de confirmação para o seu e-mail. Aceite lá e volte aqui!');
+        await sendEmailVerification(cred.user).catch(() => {});
+        setInfo('Conta criada! Enviamos um link para o seu e-mail. Aceite lá e toque em "Já confirmei".');
       } else {
         const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
         if (cred.user.emailVerified) {
@@ -107,11 +135,10 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
       await reload(unverifiedUser);
       const fresh = auth.currentUser;
       if (fresh?.emailVerified) {
-        // Refresh ID token so Firestore rules see email_verified: true immediately
         await fresh.getIdToken(true);
         onVerified(fresh);
       } else {
-        setError('Ainda não detectamos a confirmação. Abra seu e-mail, clique no link e tente novamente.');
+        setError('Ainda não confirmou. Abra seu e-mail (ou spam), clique no link e tente de novo.');
       }
     } catch (err) {
       setError(translateAuthError(err));
@@ -127,7 +154,7 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
     setInfo(null);
     try {
       await sendEmailVerification(unverifiedUser);
-      setInfo('Novo link de confirmação enviado! Confira sua caixa de entrada e spam.');
+      setInfo('Novo link enviado! Confira caixa de entrada e spam.');
     } catch (err) {
       setError(translateAuthError(err));
     } finally {
@@ -147,61 +174,60 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
 
   if (unverifiedUser) {
     return (
-      <div className="mt-4 w-full max-w-md rounded-xl border-2 border-[#a87f3d]/80 bg-[#1d140d]/95 p-4 text-left text-[#f4ecdd] shadow-2xl shop-panel-in">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#a87f3d]/60 bg-[#2c1f14]">
-            <Mail className="h-5 w-5 text-[#e6ba62]" />
+      <div className="w-full max-w-[360px] rounded-xl border-2 border-[#a87f3d]/80 bg-[#1d140d]/95 p-3 text-left text-[#f4ecdd] shadow-2xl shop-panel-in">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#a87f3d]/60 bg-[#2c1f14]">
+            <Mail className="h-4 w-4 text-[#e6ba62]" />
           </div>
-          <div>
-            <h2 className="font-display text-lg font-bold leading-tight text-[#faf2e1]">
+          <div className="min-w-0">
+            <h2 className="font-display text-base font-bold leading-tight text-[#faf2e1]">
               Confirme seu e-mail
             </h2>
-            <p className="text-[11px] text-[#cbbca1]">
-              Enviamos um aviso para <span className="font-semibold text-[#f3ebdc]">{unverifiedUser.email}</span>
-            </p>
+            <p className="truncate text-[10px] text-[#cbbca1]">{unverifiedUser.email}</p>
           </div>
         </div>
 
-        <p className="mt-2.5 text-xs leading-relaxed text-[#e5dac4]">
-          Abra sua caixa de entrada (ou spam), clique no link de confirmação e volte aqui para criar seu pescador e jogar.
+        <p className="mt-2 text-[11px] leading-snug text-[#e5dac4]">
+          Abra sua caixa de entrada ou spam, clique no link enviado e volte aqui para liberar o jogo.
         </p>
 
         {error && (
-          <p className="mt-2 rounded-lg border border-[#b04b38]/60 bg-[#3d1c16]/85 px-2.5 py-1.5 text-[11px] text-[#ffd4cb]">
+          <p className="mt-2 break-words rounded-md border border-[#b04b38]/70 bg-[#3d1c16]/90 px-2 py-1 text-[10px] leading-snug text-[#ffd4cb]">
             {error}
           </p>
         )}
         {info && (
-          <p className="mt-2 rounded-lg border border-[#5ba373]/60 bg-[#163020]/85 px-2.5 py-1.5 text-[11px] text-[#c2f0d0]">
+          <p className="mt-2 break-words rounded-md border border-[#5ba373]/70 bg-[#163020]/90 px-2 py-1 text-[10px] leading-snug text-[#c2f0d0]">
             {info}
           </p>
         )}
 
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-2.5 flex items-center gap-1.5">
           <button
             type="button"
             disabled={busy}
             onClick={handleCheckVerified}
-            className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#e0b564] bg-[#b58333] px-3 text-xs font-bold text-[#1b1209] transition hover:bg-[#c8943d] disabled:opacity-60"
+            className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#e0b564] bg-[#b58333] px-2.5 text-[11px] font-bold text-[#1b1209] transition hover:bg-[#c8943d] disabled:opacity-60"
           >
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             Já confirmei
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={handleResend}
-            className="flex h-10 items-center justify-center gap-1.5 rounded-lg border border-[#7d6340] bg-[#2e2217] px-3 text-xs font-semibold text-[#f2e8d4] transition hover:bg-[#3d2d1e] disabled:opacity-60"
+            className="flex h-9 items-center justify-center gap-1 rounded-lg border border-[#7d6340] bg-[#2e2217] px-2.5 text-[11px] font-semibold text-[#f2e8d4] transition hover:bg-[#3d2d1e] disabled:opacity-60"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className="h-3.5 w-3.5 shrink-0" />
             Reenviar
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={handleSignOut}
-            className="flex h-10 items-center justify-center gap-1 rounded-lg border border-[#5c4630] bg-[#241a12] px-2.5 text-xs font-medium text-[#cbbca1] hover:bg-[#332419]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#5c4630] bg-[#241a12] text-[#cbbca1] hover:bg-[#332419]"
             title="Sair"
+            aria-label="Sair da conta"
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>
@@ -211,22 +237,21 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
   }
 
   return (
-    <div className="mt-4 w-full max-w-md rounded-xl border-2 border-[#a87f3d]/80 bg-[#1d140d]/95 p-4 text-left text-[#f4ecdd] shadow-2xl shop-panel-in">
+    <div className="w-full max-w-[360px] rounded-xl border-2 border-[#a87f3d]/80 bg-[#1d140d]/95 p-3 text-left text-[#f4ecdd] shadow-2xl shop-panel-in sm:max-w-[380px]">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display text-lg font-bold leading-tight text-[#faf2e1]">
-            Entrar no Rio Selvagem
+        <div className="min-w-0">
+          <h2 className="font-display text-sm font-bold leading-tight text-[#faf2e1] sm:text-base">
+            {mode === 'register' ? 'Criar Conta' : 'Entrar no Jogo'}
           </h2>
-          <p className="text-[11px] text-[#cbbca1]">
-            Crie sua conta para salvar seu progresso e skin
-          </p>
+          <p className="truncate text-[10px] text-[#cbbca1]">Salve progresso, XP e skin</p>
         </div>
-        <div className="flex rounded-lg border border-[#5e482e] bg-[#140e09] p-0.5 text-[11px] font-semibold">
+        <div className="flex shrink-0 rounded-lg border border-[#5e482e] bg-[#140e09] p-0.5 text-[10px] font-bold">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setError(null);
+              setInfo(null);
             }}
             className={`rounded-md px-2.5 py-1 transition ${
               mode === 'login' ? 'bg-[#b58333] text-[#1b1209]' : 'text-[#d4c5ab] hover:text-[#faf2e1]'
@@ -239,6 +264,7 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
             onClick={() => {
               setMode('register');
               setError(null);
+              setInfo(null);
             }}
             className={`rounded-md px-2.5 py-1 transition ${
               mode === 'register' ? 'bg-[#b58333] text-[#1b1209]' : 'text-[#d4c5ab] hover:text-[#faf2e1]'
@@ -254,9 +280,9 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
         type="button"
         disabled={busy}
         onClick={handleGoogleSignIn}
-        className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#d6c9b2] bg-[#f7f2e8] text-xs font-bold text-[#211710] shadow transition hover:bg-white active:scale-[0.99] disabled:opacity-60"
+        className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#d6c9b2] bg-[#f7f2e8] text-[11px] font-bold text-[#211710] shadow transition hover:bg-white active:scale-[0.99] disabled:opacity-60"
       >
-        <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
           <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
           <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
@@ -265,22 +291,23 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
         Continuar com Google
       </button>
 
-      <div className="my-2.5 flex items-center gap-2 text-[10px] uppercase tracking-wider text-[#9c896d]">
+      <div className="my-1.5 flex items-center gap-2 text-[9px] uppercase tracking-wider text-[#9c896d]">
         <div className="h-px flex-1 bg-[#4d3926]" />
         ou e-mail
         <div className="h-px flex-1 bg-[#4d3926]" />
       </div>
 
-      {/* Email / Password Form */}
-      <form onSubmit={handleEmailSubmit} className="space-y-2">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {/* Email / Password Form — always 2 compact columns side-by-side so it fits landscape phones! */}
+      <form noValidate onSubmit={handleEmailSubmit} className="space-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <input
             type="email"
             autoComplete="email"
+            inputMode="email"
             placeholder="Seu e-mail"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="h-9 rounded-lg border border-[#6b5239] bg-[#140e09] px-2.5 text-xs text-[#f4ecdd] placeholder-[#8f7d64] focus:border-[#e0b564] focus:outline-none"
+            className="h-9 w-full min-w-0 rounded-lg border border-[#6b5239] bg-[#140e09] px-2.5 text-[11px] text-[#f4ecdd] placeholder-[#8f7d64] focus:border-[#e0b564] focus:outline-none"
           />
           <input
             type="password"
@@ -288,17 +315,20 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
             placeholder="Senha (mín. 6)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="h-9 rounded-lg border border-[#6b5239] bg-[#140e09] px-2.5 text-xs text-[#f4ecdd] placeholder-[#8f7d64] focus:border-[#e0b564] focus:outline-none"
+            className="h-9 w-full min-w-0 rounded-lg border border-[#6b5239] bg-[#140e09] px-2.5 text-[11px] text-[#f4ecdd] placeholder-[#8f7d64] focus:border-[#e0b564] focus:outline-none"
           />
         </div>
 
         {error && (
-          <p className="rounded-lg border border-[#b04b38]/60 bg-[#3d1c16]/85 px-2.5 py-1.5 text-[11px] leading-snug text-[#ffd4cb]">
+          <p
+            role="alert"
+            className="break-words rounded-md border border-[#d15b47]/80 bg-[#401b15]/95 px-2 py-1 text-[10px] leading-snug text-[#ffd9d1]"
+          >
             {error}
           </p>
         )}
         {info && (
-          <p className="rounded-lg border border-[#5ba373]/60 bg-[#163020]/85 px-2.5 py-1.5 text-[11px] leading-snug text-[#c2f0d0]">
+          <p className="break-words rounded-md border border-[#5ba373]/75 bg-[#163020]/95 px-2 py-1 text-[10px] leading-snug text-[#c2f0d0]">
             {info}
           </p>
         )}
@@ -306,7 +336,7 @@ export function AuthGateModal({ unverifiedUser, onVerified }: AuthGateModalProps
         <button
           type="submit"
           disabled={busy}
-          className="h-10 w-full rounded-lg border border-[#e0b564] bg-[#2e573b] text-xs font-bold text-[#f4f8ee] transition hover:bg-[#386b48] active:scale-[0.99] disabled:opacity-60"
+          className="h-9 w-full rounded-lg border border-[#e0b564] bg-[#2e573b] text-[11px] font-bold text-[#f4f8ee] shadow transition hover:bg-[#386b48] active:scale-[0.99] disabled:opacity-60"
         >
           {busy
             ? 'Aguarde...'

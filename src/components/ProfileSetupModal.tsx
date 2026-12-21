@@ -103,18 +103,18 @@ export function ProfileSetupModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b120d]/78 p-3 shop-backdrop-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b120d]/80 p-2 sm:p-3 shop-backdrop-in">
       <form
         onSubmit={handleSubmit}
-        className="wood-scroll max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-xl border-2 border-[#b98c44] bg-[#211710]/98 p-4 text-left text-[#f4ecdd] shadow-2xl shop-panel-in"
+        className="wood-scroll max-h-[96dvh] w-full max-w-2xl overflow-y-auto rounded-xl border-2 border-[#b98c44] bg-[#211710]/98 p-3 text-left text-[#f4ecdd] shadow-2xl shop-panel-in sm:p-4"
       >
-        <div className="flex items-center justify-between border-b border-[#4a3624] pb-2">
+        <div className="flex items-center justify-between border-b border-[#4a3624] pb-1.5">
           <div>
-            <h2 className="font-display text-xl font-bold text-[#faf2e1]">
+            <h2 className="font-display text-lg font-bold text-[#faf2e1] sm:text-xl">
               {isEditing ? 'Editar Perfil e Skin' : 'Complete sua Conta'}
             </h2>
-            <p className="text-[11px] text-[#cbbca1]">
-              Escolha seu nome, data de nascimento e personalize seu pescador
+            <p className="text-[10px] text-[#cbbca1] sm:text-[11px]">
+              Nome, data de nascimento e seu pescador
             </p>
           </div>
           {isEditing && onCancel && (
@@ -129,7 +129,7 @@ export function ProfileSetupModal({
           )}
         </div>
 
-        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[1fr_196px]">
+        <div className="mt-2 grid grid-cols-1 gap-2.5 sm:mt-3 sm:grid-cols-[1fr_180px] sm:gap-4">
           {/* Left column: identity + customization controls */}
           <div className="space-y-2.5">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
