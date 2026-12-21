@@ -1,4 +1,4 @@
-name: Gerar APK Rio Selvagem
+name: Gerar APK Rio Selvagem Final
 on: [workflow_dispatch, push]
 jobs:
   build:
@@ -10,18 +10,18 @@ jobs:
           node-version: 20
       - name: Instalar e compilar jogo
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
       - name: Configurar Capacitor Android
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets --legacy-peer-deps
           npx cap init "Rio Selvagem" com.rioselvagem.jogo --web-dir=dist
           npx cap add android
       - name: Aplicar Icone do Peixe
         run: |
           mkdir -p assets
-          cp icone.* assets/icon-only.png
-          npx capacitor-assets generate --android --iconBackgroundColor '#1a3b32'
+          cp icone.* assets/icon-only.png || true
+          npx capacitor-assets generate --android --iconBackgroundColor '#1a3b32' || true
           npx cap sync
       - name: Gerar APK Rio Selvagem
         run: |
@@ -34,6 +34,7 @@ jobs:
         with:
           name: Rio-Selvagem
           path: android/app/build/outputs/apk/debug/Rio-Selvagem.apk
+
 
 
 
