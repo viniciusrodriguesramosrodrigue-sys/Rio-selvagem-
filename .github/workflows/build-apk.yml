@@ -1,6 +1,5 @@
 name: Gerar APK
-on:
-  workflow_dispatch:
+on: [workflow_dispatch, push]
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,4 +34,5 @@ jobs:
         with:
           name: Rio-Selvagem
           path: android/app/build/outputs/apk/debug/Rio-Selvagem.apk
+
 
