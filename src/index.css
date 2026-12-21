@@ -11,21 +11,41 @@
   body,
   #root {
     width: 100%;
+    width: 100vw;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
     overscroll-behavior: none;
     touch-action: none;
+    color-scheme: dark;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
     font-family: var(--font-sans);
-    background-color: #13221a;
+    background-color: #0f1c15;
+  }
+
+  input,
+  textarea,
+  select {
+    -webkit-user-select: text;
+    user-select: text;
+    touch-action: manipulation;
   }
 }
 
+.allow-scroll {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
 /* Handcrafted rustic scrollbar for logbook panels */
+.wood-scroll {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
 .wood-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;

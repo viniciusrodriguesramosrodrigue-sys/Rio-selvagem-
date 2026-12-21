@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import { BookOpen, LogOut, MessageCircle, Palette, SlidersHorizontal, Users, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, LogOut, Maximize2, MessageCircle, Minimize2, Palette, SlidersHorizontal, Users, Volume2, VolumeX } from 'lucide-react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { CatchModal } from './components/CatchModal';
 import { FishIndexModal } from './components/FishIndexModal';
@@ -26,15 +25,14 @@ import {
   isNaturalBait,
   isSpinningRodId,
 } from './game/catalog';
+import {
+  GameSession,
+  logoutGameAccount,
+  saveGameProfile,
+  saveGameProgress,
+} from './game/accountService';
 import { FishingEngine } from './game/FishingEngine';
 import { ChatMessage, MultiplayerClient, RoomStatusInfo } from './game/multiplayer';
-import {
-  createPlayerProfile,
-  loadCloudSave,
-  loadPlayerProfile,
-  persistCloudSave,
-  updatePlayerProfile,
-} from './game/profileService';
 import { getLevelFromTotalXp } from './game/progression';
 import { QUEST_BY_ID } from './game/quests';
 import { clearSave, loadSave, persistSave } from './game/storage';
@@ -51,7 +49,6 @@ import {
   RodId,
   SaveData,
 } from './game/types';
-import { auth } from './lib/firebase';
 
 type ActiveModal = 'none' | 'index' | 'shop' | 'jao' | 'settings' | 'rod_editor';
 
@@ -104,13 +101,11 @@ export default function App() {
   const [splashEvent, setSplashEvent] = useState<SplashEvent | null>(null);
   const splashSeqRef = useRef(0);
 
-  // Auth, Profile & Skin state
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  // In-game Account, Profile & Skin state (works 100% in Capacitor APK & WebView)
+  const [session, setSession] = useState<GameSession | null>(null);
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
-  const authUserRef = useRef<User | null>(null);
+  const sessionRef = useRef<GameSession | null>(null);
   const profileRef = useRef<PlayerProfile | null>(null);
   const cloudTimerRef = useRef<number | null>(null);
 
@@ -157,14 +152,14 @@ export default function App() {
   }, []);
 
   const scheduleCloudSave = useCallback((data: SaveData) => {
-    const user = authUserRef.current;
-    if (!user || !user.emailVerified || !profileRef.current) return;
+    const active = sessionRef.current;
+    if (!active || !profileRef.current) return;
     if (cloudTimerRef.current) window.clearTimeout(cloudTimerRef.current);
     cloudTimerRef.current = window.setTimeout(() => {
-      void persistCloudSave(user.uid, data).catch(() => {
+      void saveGameProgress(active, data).catch(() => {
         // Offline / weak signal: localStorage already holds the latest snapshot
       });
-    }, 2000);
+    }, 1500);
   }, []);
 
   const commitSave = useCallback(
@@ -180,73 +175,98 @@ export default function App() {
     [scheduleCloudSave]
   );
 
-  // Sync Firebase Auth session & load profile + cloud save
-  const loadAccountData = useCallback(async (user: User) => {
-    authUserRef.current = user;
-    setAuthUser(user);
-    if (!user.emailVerified) {
-      profileRef.current = null;
-      setProfile(null);
-      setProfileLoading(false);
-      return;
+  // Activate an authenticated in-game account session and restore saved profile + progress
+  const handleAuthenticated = useCallback((nextSession: GameSession) => {
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+    profileRef.current = nextSession.profile;
+    setProfile(nextSession.profile);
+    if (nextSession.profile) {
+      engineRef.current?.applyPlayerSkin(nextSession.profile.skin);
     }
-    setProfileLoading(true);
-    try {
-      const prof = await loadPlayerProfile(user.uid);
-      profileRef.current = prof;
-      setProfile(prof);
-      if (prof) {
-        engineRef.current?.applyPlayerSkin(prof.skin);
-        const cloudSave = await loadCloudSave(user.uid);
-        if (cloudSave) {
-          const merged: SaveData = {
-            ...cloudSave,
-            settings: saveRef.current.settings,
-          };
-          saveRef.current = merged;
-          persistSave(merged);
-          setSave(merged);
-          engineRef.current?.swapRod(
-            merged.equippedRod,
-            merged.equippedRod ? merged.rodReels[merged.equippedRod] ?? null : null
-          );
-          engineRef.current?.setBait(merged.equippedBait);
-          engineRef.current?.setEquippedBoat(merged.equippedBoat);
-        } else {
-          void persistCloudSave(user.uid, saveRef.current).catch(() => {});
-        }
-      }
-    } catch {
-      // Keep local save usable if offline; UI will still show profile setup if missing
-      profileRef.current = null;
-      setProfile(null);
-    } finally {
-      setProfileLoading(false);
+    if (nextSession.save) {
+      const merged: SaveData = {
+        ...nextSession.save,
+        settings: saveRef.current.settings,
+      };
+      saveRef.current = merged;
+      persistSave(merged);
+      setSave(merged);
+      engineRef.current?.swapRod(
+        merged.equippedRod,
+        merged.equippedRod ? merged.rodReels[merged.equippedRod] ?? null : null
+      );
+      engineRef.current?.setBait(merged.equippedBait);
+      engineRef.current?.setEquippedBoat(merged.equippedBoat);
+    } else if (nextSession.profile) {
+      void saveGameProgress(nextSession, saveRef.current).catch(() => {});
     }
   }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setAuthLoading(false);
-      if (!user) {
-        authUserRef.current = null;
-        profileRef.current = null;
-        setAuthUser(null);
-        setProfile(null);
-        setProfileLoading(false);
-        setStarted(false);
-        return;
-      }
-      void loadAccountData(user);
-    });
     return () => {
-      unsub();
       if (cloudTimerRef.current) window.clearTimeout(cloudTimerRef.current);
       if (xpPulseTimerRef.current) window.clearTimeout(xpPulseTimerRef.current);
       if (roomToastTimerRef.current) window.clearTimeout(roomToastTimerRef.current);
       mpRef.current?.disconnect();
     };
-  }, [loadAccountData]);
+  }, []);
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const requestImmersiveFullscreen = useCallback(async () => {
+    try {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!document.fullscreenElement) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions).catch(async () => {
+            await el.requestFullscreen().catch(() => {});
+          });
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+      }
+      const scr = screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } };
+      if (scr.orientation?.lock) {
+        await scr.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {
+      // Ignore if blocked by OS/APK WebView
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+      return;
+    }
+    await requestImmersiveFullscreen();
+  }, [requestImmersiveFullscreen]);
+
+  // Track fullscreen state and try entering immersive fullscreen on first touch tap on phones
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    syncFs();
+
+    const isTouch = window.matchMedia('(pointer: coarse)').matches;
+    const onFirstTouch = () => {
+      if (!document.fullscreenElement) {
+        void requestImmersiveFullscreen();
+      }
+    };
+    if (isTouch) {
+      window.addEventListener('pointerdown', onFirstTouch, { once: true, passive: true });
+    }
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+      window.removeEventListener('pointerdown', onFirstTouch);
+    };
+  }, [requestImmersiveFullscreen]);
 
   // Detect portrait orientation on narrow/mobile screens
   useEffect(() => {
@@ -422,32 +442,25 @@ export default function App() {
   }, []);
 
   const handleStart = async () => {
-    if (!authUser || !authUser.emailVerified || !profile) return;
+    if (!session || !profile) return;
     setStarted(true);
     engineRef.current?.startGame();
     connectOnlineRoom(profile);
     if (window.matchMedia('(pointer: coarse)').matches) {
-      try {
-        if (!document.fullscreenElement) {
-          await document.documentElement.requestFullscreen();
-        }
-        const scr = screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } };
-        if (scr.orientation?.lock) {
-          await scr.orientation.lock('landscape').catch(() => {});
-        }
-      } catch {
-        // ignore if unsupported
-      }
+      await requestImmersiveFullscreen();
     }
   };
 
   const handleSaveProfile = async (nextProfile: PlayerProfile) => {
-    if (profile) {
-      await updatePlayerProfile(nextProfile);
-    } else {
-      await createPlayerProfile(nextProfile);
-      await persistCloudSave(nextProfile.uid, saveRef.current).catch(() => {});
+    const active = sessionRef.current;
+    if (!active) return;
+    await saveGameProfile(active, nextProfile);
+    if (!profile) {
+      await saveGameProgress(active, saveRef.current).catch(() => {});
     }
+    const updatedSession: GameSession = { ...active, profile: nextProfile };
+    sessionRef.current = updatedSession;
+    setSession(updatedSession);
     profileRef.current = nextProfile;
     setProfile(nextProfile);
     setEditingProfile(false);
@@ -472,7 +485,11 @@ export default function App() {
     engineRef.current?.swapRod(fresh.equippedRod, null);
     engineRef.current?.setBait(fresh.equippedBait);
     engineRef.current?.setEquippedBoat(null);
-    await signOut(auth);
+    logoutGameAccount();
+    sessionRef.current = null;
+    profileRef.current = null;
+    setSession(null);
+    setProfile(null);
   };
 
   const handleOpenShop = (tab: ShopTab = 'varas') => {
@@ -800,8 +817,10 @@ export default function App() {
     }
   };
 
+  const showAuthGate = !session;
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#13221a]">
+    <div className="relative h-full w-full overflow-hidden bg-[#0f1c15]">
       {/* Isolated Full-Viewport 3D WebGL Canvas */}
       <div ref={mountRef} className="fixed inset-0 z-0" />
 
@@ -810,14 +829,14 @@ export default function App() {
         <WaterDroplets event={splashEvent} performanceMode={save.settings.performanceMode} />
       )}
 
-      {/* Title Screen over live sunlit Amazon river scene — clean 3-row layout (zero overlap!) */}
+      {/* Title Screen over live Amazon river scene — compact, zero overlap, safe-area aware */}
       {!started && (
-        <div className="fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-t from-[#0d1711]/78 via-[#0d1711]/18 to-[#0d1711]/48 px-3 py-2.5 sm:px-5 sm:py-3.5">
-          {/* Top Row: organized account chip on left + sound button on right */}
-          <div className="flex items-start justify-between gap-3">
-            {authUser && authUser.emailVerified && profile ? (
+        <div className="allow-scroll fixed inset-0 z-30 flex flex-col justify-between overflow-y-auto overflow-x-hidden bg-gradient-to-t from-[#0b1510]/82 via-[#0b1510]/22 to-[#0b1510]/52 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3">
+          {/* Top Row: organized account chip on left + Tela cheia & Som on right */}
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            {session && profile ? (
               <div className="flex items-center gap-2 rounded-lg border border-[#a87f3d]/55 bg-[#1c150e]/88 p-1 pr-1.5 text-left text-xs text-[#f3ebdc] shadow-md">
-                <PlayerAvatar skin={profile.skin} size={32} className="shrink-0 rounded-md" />
+                <PlayerAvatar skin={profile.skin} size={30} className="shrink-0 rounded-md" />
                 <div className="min-w-0 max-w-[115px] leading-tight sm:max-w-[150px]">
                   <div className="truncate text-[11px] font-bold text-[#faf2e1]">
                     {profile.displayName}
@@ -851,61 +870,84 @@ export default function App() {
               <div />
             )}
 
-            <button
-              type="button"
-              onClick={handleToggleTitleSound}
-              className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#a87f3d]/55 bg-[#1c150e]/85 px-3 text-xs font-semibold text-[#f3ebdc] shadow-md transition hover:bg-[#2c2015] active:scale-95"
-              aria-label={isSoundOn && titleAudioActive ? 'Desligar som' : 'Ligar som'}
-            >
-              {isSoundOn && titleAudioActive ? (
-                <>
-                  <Volume2 className="h-4 w-4 text-[#d8ab5e]" />
-                  Som
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-4 w-4 text-[#c2b293]" />
-                  Som
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Center Row: Title + Play button (or Auth gate) */}
-          <div className="flex flex-col items-center justify-center px-2 text-center">
-            <h1 className="font-display text-4xl font-bold tracking-tight text-[#faf2e1] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl">
-              Rio Selvagem
-            </h1>
-            <p className="mt-1 text-xs font-medium text-[#e5dcc9] drop-shadow sm:mt-1.5 sm:text-sm">
-              Pesca 3D em Primeira Pessoa na Amazônia
-            </p>
-
-            {/* Auth / Profile Gate — "Jogar" stays hidden until verified & profile completed */}
-            {authLoading || profileLoading ? (
-              <div className="mt-5 rounded-lg border border-[#a87f3d]/55 bg-[#1c150e]/88 px-5 py-2.5 text-xs font-semibold text-[#e6dac3] shadow-lg">
-                Carregando conta...
-              </div>
-            ) : !authUser ? (
-              <AuthGateModal unverifiedUser={null} onVerified={(u) => void loadAccountData(u)} />
-            ) : !authUser.emailVerified ? (
-              <AuthGateModal unverifiedUser={authUser} onVerified={(u) => void loadAccountData(u)} />
-            ) : profile ? (
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
-                onClick={handleStart}
-                className="mt-6 h-12 rounded-lg border-2 border-[#ebd08e] bg-[#b58333] px-10 text-base font-bold text-[#1b1209] shadow-xl transition hover:bg-[#c8943d] active:scale-95"
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#a87f3d]/55 bg-[#1c150e]/85 px-2.5 text-[11px] font-semibold text-[#f3ebdc] shadow-md transition hover:bg-[#2c2015] active:scale-95 sm:h-9 sm:px-3 sm:text-xs"
+                aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                title="Tela cheia"
               >
-                Jogar
+                {isFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5 text-[#d8ab5e]" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5 text-[#d8ab5e]" />
+                )}
+                <span className="hidden sm:inline">{isFullscreen ? 'Sair' : 'Tela cheia'}</span>
               </button>
-            ) : null}
+              <button
+                type="button"
+                onClick={handleToggleTitleSound}
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#a87f3d]/55 bg-[#1c150e]/85 px-2.5 text-[11px] font-semibold text-[#f3ebdc] shadow-md transition hover:bg-[#2c2015] active:scale-95 sm:h-9 sm:px-3 sm:text-xs"
+                aria-label={isSoundOn && titleAudioActive ? 'Desligar som' : 'Ligar som'}
+              >
+                {isSoundOn && titleAudioActive ? (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5 text-[#d8ab5e] sm:h-4 sm:w-4" />
+                    Som
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5 text-[#c2b293] sm:h-4 sm:w-4" />
+                    Som
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+
+          {/* Center Row: Side-by-side compact layout in landscape so every button fits on Redmi 13C / APKs! */}
+          {showAuthGate ? (
+            <div className="my-auto flex w-full flex-col items-center justify-center gap-2 py-1 [@media(orientation:landscape)]:flex-row [@media(orientation:landscape)]:gap-5 sm:flex-row sm:gap-8">
+              <div className="flex flex-col items-center text-center [@media(orientation:landscape)]:max-w-[210px] [@media(orientation:landscape)]:items-start [@media(orientation:landscape)]:text-left sm:max-w-[260px] sm:items-start sm:text-left">
+                <h1 className="font-display text-3xl font-bold leading-none tracking-tight text-[#faf2e1] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-5xl">
+                  Rio Selvagem
+                </h1>
+                <p className="mt-1 text-[11px] font-medium text-[#e5dcc9] drop-shadow sm:mt-1.5 sm:text-xs">
+                  Pesca 3D em Primeira Pessoa na Amazônia
+                </p>
+              </div>
+              <div className="flex w-full max-w-[330px] justify-center sm:max-w-[360px]">
+                <AuthGateModal onAuthenticated={handleAuthenticated} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center px-2 text-center">
+              <h1 className="font-display text-4xl font-bold tracking-tight text-[#faf2e1] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl">
+                Rio Selvagem
+              </h1>
+              <p className="mt-1 text-xs font-medium text-[#e5dcc9] drop-shadow sm:mt-1.5 sm:text-sm">
+                Pesca 3D em Primeira Pessoa na Amazônia
+              </p>
+
+              {profile ? (
+                <button
+                  onClick={handleStart}
+                  className="mt-5 h-12 rounded-lg border-2 border-[#ebd08e] bg-[#b58333] px-10 text-base font-bold text-[#1b1209] shadow-xl transition hover:bg-[#c8943d] active:scale-95"
+                >
+                  Jogar
+                </button>
+              ) : null}
+            </div>
+          )}
 
           {/* Bottom Row: Version tag left + smaller compact updates card right */}
-          <div className="flex items-end justify-between gap-3">
-            <span className="pointer-events-none font-mono text-[11px] font-medium tracking-wide text-[#d9ccb2]/85 drop-shadow">
+          <div className="flex shrink-0 items-end justify-between gap-3">
+            <span className="pointer-events-none font-mono text-[10px] font-medium tracking-wide text-[#d9ccb2]/85 drop-shadow sm:text-[11px]">
               v1.0.0 beta
             </span>
 
-            {authUser && authUser.emailVerified && profile && (
+            {session && profile && (
               <div className="pointer-events-none max-w-[210px] rounded-lg border border-[#a87f3d]/42 bg-[#1c150e]/80 px-2.5 py-1.5 text-left shadow-md sm:max-w-[235px]">
                 <p className="text-[9px] font-bold uppercase tracking-wider text-[#e6ba62]">
                   Próximas atualizações
@@ -921,7 +963,7 @@ export default function App() {
 
       {/* Slim Single-Row Landscape HUD Top Bar (never clips Ajustes on narrow phones!) */}
       {started && (
-        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 px-3 py-2 sm:px-5 sm:py-2.5">
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 sm:px-5 sm:py-2.5">
           {/* Left: Money + Level/XP + FPS (+ rod/bait on wide screens only, since InventoryBar shows them below!) */}
           <div className="pointer-events-auto flex min-w-0 flex-col items-start gap-1">
             <div className="flex max-w-full items-center gap-2 rounded-lg border border-[#a87f3d]/55 bg-[#1c150e]/85 px-2.5 py-1.5 text-xs text-[#f2e8d4] shadow-md sm:gap-2.5 sm:px-3">
@@ -1060,7 +1102,7 @@ export default function App() {
         <RoomChat
           roomName={roomStatus.roomName || 'Amazônia'}
           connected={roomStatus.connected}
-          myUid={authUser?.uid ?? ''}
+          myUid={session?.uid ?? ''}
           messages={chatMessages}
           onSend={(text) => mpRef.current?.sendChat(text) ?? false}
           onClose={() => setChatOpen(false)}
@@ -1167,12 +1209,12 @@ export default function App() {
         <XpFlyEffect event={xpEvent} targetRef={xpBarRef} onImpact={handleXpImpact} />
       )}
 
-      {/* Mandatory Profile & Skin setup after verified auth (first time) or when editing */}
-      {authUser && authUser.emailVerified && !authLoading && !profileLoading && (!profile || editingProfile) && (
+      {/* Mandatory Profile & Skin setup after creating/signing into account (first time) or when editing */}
+      {session && (!profile || editingProfile) && (
         <ProfileSetupModal
-          uid={authUser.uid}
+          uid={session.uid}
           initialProfile={profile}
-          defaultDisplayName={authUser.displayName ?? ''}
+          defaultDisplayName={session.username}
           isEditing={Boolean(profile)}
           onSave={handleSaveProfile}
           onCancel={profile ? () => setEditingProfile(false) : undefined}
