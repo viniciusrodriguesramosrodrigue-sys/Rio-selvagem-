@@ -1,4 +1,4 @@
-name: Gerar APK
+name: Gerar APK Rio Selvagem
 on: [workflow_dispatch, push]
 jobs:
   build:
@@ -34,5 +34,6 @@ jobs:
         with:
           name: Rio-Selvagem
           path: android/app/build/outputs/apk/debug/Rio-Selvagem.apk
+
 
 
