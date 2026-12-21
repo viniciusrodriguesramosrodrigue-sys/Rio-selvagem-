@@ -1,0 +1,6 @@
+{
+  "name": "Rio Selvagem",
+  "description": "Jogo 3D de pesca na Amazônia inspirado em Fisch com física de briga realista, peixes nativos, barcos e loja na cabana.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

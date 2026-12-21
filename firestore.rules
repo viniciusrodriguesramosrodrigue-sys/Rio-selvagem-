@@ -1,0 +1,150 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.size() == 7 && c.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidSkin(skin) {
+      return skin is map
+        && skin.keys().hasAll(['skinTone', 'shirtColor', 'shortsColor', 'hatStyle', 'hatColor', 'hairColor', 'glasses'])
+        && skin.keys().hasOnly(['skinTone', 'shirtColor', 'shortsColor', 'hatStyle', 'hatColor', 'hairColor', 'glasses'])
+        && isValidHexColor(skin.skinTone)
+        && isValidHexColor(skin.shirtColor)
+        && isValidHexColor(skin.shortsColor)
+        && isValidHexColor(skin.hatColor)
+        && isValidHexColor(skin.hairColor)
+        && skin.hatStyle in ['none', 'bone', 'palha', 'pescador']
+        && skin.glasses is bool;
+    }
+
+    function isValidPlayerProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'birthDate', 'skin', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'birthDate', 'skin', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 32
+        && data.birthDate is string && data.birthDate.size() == 10 && data.birthDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidSkin(data.skin)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidPlayerSave(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'money', 'xp', 'totalCaught', 'ownedRods', 'ownedReels', 'rodReels',
+          'ownedBoats', 'baitCounts', 'ownedLures', 'equippedBait', 'activeQuestProgress',
+          'completedQuestIds', 'keepnet', 'fishIndex', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'money', 'xp', 'totalCaught', 'equippedRod', 'ownedRods', 'ownedReels', 'rodReels',
+          'ownedBoats', 'equippedBoat', 'baitCounts', 'ownedLures', 'equippedBait',
+          'activeQuestId', 'activeQuestProgress', 'completedQuestIds', 'keepnet', 'fishIndex', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && data.uid == request.auth.uid
+        && data.money is number && data.money >= 0 && data.money <= 99999999
+        && data.xp is number && data.xp >= 0 && data.xp <= 999999999
+        && data.totalCaught is number && data.totalCaught >= 0 && data.totalCaught <= 9999999
+        && (!('equippedRod' in data) || data.equippedRod == null || (data.equippedRod is string && data.equippedRod.size() <= 40))
+        && (!('equippedBoat' in data) || data.equippedBoat == null || (data.equippedBoat is string && data.equippedBoat.size() <= 32))
+        && (!('activeQuestId' in data) || data.activeQuestId == null || (data.activeQuestId is string && data.activeQuestId.size() <= 16))
+        && data.equippedBait is string && data.equippedBait.size() >= 1 && data.equippedBait.size() <= 40
+        && data.activeQuestProgress is number && data.activeQuestProgress >= 0 && data.activeQuestProgress <= 1000
+        && isValidStringList(data.ownedRods, 20)
+        && isValidStringList(data.ownedReels, 20)
+        && isValidStringList(data.ownedBoats, 10)
+        && isValidStringList(data.ownedLures, 20)
+        && isValidStringList(data.completedQuestIds, 50)
+        && data.rodReels is map && data.rodReels.size() <= 20
+        && data.baitCounts is map && data.baitCounts.size() <= 12
+        && data.keepnet is list && data.keepnet.size() <= 24
+        && data.fishIndex is map && data.fishIndex.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{uid} {
+      // Strictly owner-only read (isolates birthDate PII); disallow listing all users.
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isVerified()
+        && isValidPlayerProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isVerified()
+        && isValidPlayerProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'birthDate', 'skin', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /saves/{saveId} {
+        allow get: if isValidId(uid) && isValidId(saveId) && isOwner(uid);
+        allow list: if false;
+
+        allow create: if isValidId(uid)
+          && saveId == 'main'
+          && isOwner(uid)
+          && isVerified()
+          && isValidPlayerSave(incoming(), uid)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isValidId(uid)
+          && saveId == 'main'
+          && isOwner(uid)
+          && isVerified()
+          && isValidPlayerSave(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'money', 'xp', 'totalCaught', 'equippedRod', 'ownedRods', 'ownedReels', 'rodReels',
+            'ownedBoats', 'equippedBoat', 'baitCounts', 'ownedLures', 'equippedBait',
+            'activeQuestId', 'activeQuestProgress', 'completedQuestIds', 'keepnet', 'fishIndex', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

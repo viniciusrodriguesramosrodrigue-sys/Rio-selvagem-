@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Perfil do pescador contendo nome, data de nascimento e skin customizada.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário autenticado."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "description": "Nome exibido do pescador."
+        },
+        "birthDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data de nascimento no formato YYYY-MM-DD (privado)."
+        },
+        "skin": {
+          "type": "object",
+          "description": "Configuração visual da skin do personagem."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na criação."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na atualização."
+        }
+      },
+      "required": ["uid", "displayName", "birthDate", "skin", "createdAt", "updatedAt"]
+    },
+    "PlayerSave": {
+      "title": "PlayerSave",
+      "description": "Progresso sincronizado do jogo do pescador.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do dono do save."
+        },
+        "money": {
+          "type": "number",
+          "description": "Saldo em reais."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Experiência total acumulada."
+        },
+        "totalCaught": {
+          "type": "number",
+          "description": "Total de peixes capturados."
+        },
+        "equippedRod": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ID da vara equipada ou nulo."
+        },
+        "ownedRods": {
+          "type": "array",
+          "description": "Varas desbloqueadas."
+        },
+        "ownedReels": {
+          "type": "array",
+          "description": "Carretéis comprados."
+        },
+        "rodReels": {
+          "type": "object",
+          "description": "Mapa de carretéis instalados por vara."
+        },
+        "ownedBoats": {
+          "type": "array",
+          "description": "Barcos comprados."
+        },
+        "equippedBoat": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Barco equipado ou nulo."
+        },
+        "baitCounts": {
+          "type": "object",
+          "description": "Quantidade de iscas naturais."
+        },
+        "ownedLures": {
+          "type": "array",
+          "description": "Iscas artificiais desbloqueadas."
+        },
+        "equippedBait": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Isca equipada."
+        },
+        "activeQuestId": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Missão ativa do Seu Jão."
+        },
+        "activeQuestProgress": {
+          "type": "number",
+          "description": "Progresso da missão ativa."
+        },
+        "completedQuestIds": {
+          "type": "array",
+          "description": "Missões concluídas do Seu Jão (máx. 50)."
+        },
+        "keepnet": {
+          "type": "array",
+          "description": "Peixes no passaguá (máx. 24)."
+        },
+        "fishIndex": {
+          "type": "object",
+          "description": "Índice de espécies pescadas."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na atualização."
+        }
+      },
+      "required": [
+        "uid",
+        "money",
+        "xp",
+        "totalCaught",
+        "ownedRods",
+        "ownedReels",
+        "rodReels",
+        "ownedBoats",
+        "baitCounts",
+        "ownedLures",
+        "equippedBait",
+        "activeQuestProgress",
+        "completedQuestIds",
+        "keepnet",
+        "fishIndex",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Perfil privado do pescador (nome, data de nascimento, skin)."
+    },
+    "/users/{uid}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/PlayerSave" },
+      "description": "Progresso salvo em nuvem do pescador (saveId = 'main')."
+    }
+  }
+}
